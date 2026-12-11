@@ -14,6 +14,8 @@ import {
 } from "@/db/schema";
 import { eq, desc, and, inArray } from "drizzle-orm";
 import { getSession } from "@/lib/session";
+import { parseSelectedAddons, parseSelectedCustomizations } from "@/lib/addons";
+import { syncClientItemsToDbCart } from "@/lib/services/CartAddonHelper";
 
 export async function GET() {
   try {
@@ -57,28 +59,17 @@ export async function GET() {
     }
 
     const orderIds = userOrders.map((o) => o.id);
-
-    // Batch query order items in a single query
-    const allItems = await withDbRetry(async () => {
-      return await db
-        .select()
-        .from(orderItems)
-        .where(inArray(orderItems.orderId, orderIds));
-    });
-
-    const itemsByOrder = new Map<string, typeof allItems>();
-    for (const item of allItems) {
-      if (!itemsByOrder.has(item.orderId)) {
-        itemsByOrder.set(item.orderId, []);
-      }
-      itemsByOrder.get(item.orderId)!.push(item);
-    }
-
-    // Batch query normal order deliveries
     const { normalOrderDeliveries, deliveryPartners } = await import("@/db/schema");
-    let allPartnerDeliveries: any[] = [];
-    try {
-      allPartnerDeliveries = await withDbRetry(async () => {
+
+    // Run independent order detail queries in parallel for faster response
+    const [allItems, allPartnerDeliveries, allPayments] = await Promise.all([
+      withDbRetry(async () => {
+        return await db
+          .select()
+          .from(orderItems)
+          .where(inArray(orderItems.orderId, orderIds));
+      }),
+      withDbRetry(async () => {
         return await db
           .select({
             orderId: normalOrderDeliveries.orderId,
@@ -96,9 +87,35 @@ export async function GET() {
           .from(normalOrderDeliveries)
           .innerJoin(deliveryPartners, eq(normalOrderDeliveries.deliveryPartnerId, deliveryPartners.id))
           .where(inArray(normalOrderDeliveries.orderId, orderIds));
-      });
-    } catch (err) {
-      console.warn("Could not batch fetch partner deliveries:", err);
+      }).catch((err) => {
+        console.warn("Could not batch fetch partner deliveries:", err);
+        return [] as any[];
+      }),
+      withDbRetry(async () => {
+        return await db
+          .select({
+            id: payments.id,
+            orderId: payments.orderId,
+            method: payments.method,
+            status: payments.status,
+            amount: payments.amount,
+            paidAt: payments.paidAt,
+            razorpayPaymentId: payments.razorpayPaymentId,
+          })
+          .from(payments)
+          .where(inArray(payments.orderId, orderIds));
+      }).catch((err) => {
+        console.warn("Could not batch fetch payments:", err);
+        return [] as any[];
+      }),
+    ]);
+
+    const itemsByOrder = new Map<string, typeof allItems>();
+    for (const item of allItems) {
+      if (!itemsByOrder.has(item.orderId)) {
+        itemsByOrder.set(item.orderId, []);
+      }
+      itemsByOrder.get(item.orderId)!.push(item);
     }
 
     const deliveryByOrder = new Map<string, any>();
@@ -116,27 +133,6 @@ export async function GET() {
           notes: p.notes,
         });
       }
-    }
-
-    // Batch query payments
-    let allPayments: any[] = [];
-    try {
-      allPayments = await withDbRetry(async () => {
-        return await db
-          .select({
-            id: payments.id,
-            orderId: payments.orderId,
-            method: payments.method,
-            status: payments.status,
-            amount: payments.amount,
-            paidAt: payments.paidAt,
-            razorpayPaymentId: payments.razorpayPaymentId,
-          })
-          .from(payments)
-          .where(inArray(payments.orderId, orderIds));
-      });
-    } catch (err) {
-      console.warn("Could not batch fetch payments:", err);
     }
 
     const paymentByOrder = new Map<string, any>();
@@ -260,42 +256,38 @@ export async function POST(req: NextRequest) {
 
     // Check if items were provided in the request body (client-side cart sync)
     if (body.items && Array.isArray(body.items) && body.items.length > 0) {
-      for (const item of body.items) {
-        if (!item.id || !item.quantity || item.quantity <= 0) continue;
-        const existingItem = await db
-          .select()
-          .from(cartItems)
-          .where(and(eq(cartItems.cartId, cartObj.id), eq(cartItems.foodItemId, item.id)))
-          .limit(1);
-
-        if (existingItem.length > 0) {
-          await db
-            .update(cartItems)
-            .set({ quantity: item.quantity, updatedAt: new Date() })
-            .where(eq(cartItems.id, existingItem[0].id));
-        } else {
-          await db.insert(cartItems).values({
-            id: `ci-${cartObj.id}-${item.id}`,
-            cartId: cartObj.id,
-            foodItemId: item.id,
-            quantity: item.quantity,
-          });
-        }
-      }
+      await syncClientItemsToDbCart(cartObj.id, body.items);
     }
 
-    const cItems = await db
+    const rawCItems = await db
       .select({
         id: cartItems.id,
         foodItemId: cartItems.foodItemId,
         quantity: cartItems.quantity,
+        selectedAddons: cartItems.selectedAddons,
+        selectedCustomizations: cartItems.selectedCustomizations,
         name: foodItems.name,
-        price: foodItems.price,
+        basePrice: foodItems.price,
         isAvailable: foodItems.isAvailable,
       })
       .from(cartItems)
       .innerJoin(foodItems, eq(cartItems.foodItemId, foodItems.id))
       .where(eq(cartItems.cartId, cartObj.id));
+
+    const cItems = rawCItems.map((item) => {
+      const parsedAddons = parseSelectedAddons(item.selectedAddons);
+      const parsedCustomizations = parseSelectedCustomizations(item.selectedCustomizations);
+      const addonsTotal =
+        parsedAddons.reduce(
+          (sum, a) => sum + (Number(a.price) || 0) * (Number(a.quantity) || 1),
+          0
+        ) +
+        parsedCustomizations.reduce((sum, c) => sum + (Number(c.price) || 0), 0);
+      return {
+        ...item,
+        price: Number(item.basePrice) + addonsTotal,
+      };
+    });
 
     if (cItems.length === 0) {
       return NextResponse.json({ error: "Your cart is currently empty. Please add items to proceed." }, { status: 400 });
@@ -388,15 +380,19 @@ export async function POST(req: NextRequest) {
     });
 
     // Create Order Items
-    for (const ci of cItems) {
+    for (let idx = 0; idx < cItems.length; idx++) {
+      const ci = cItems[idx];
       await db.insert(orderItems).values({
-        id: `oi-${orderId}-${ci.foodItemId}`,
+        id: `oi-${orderId}-${idx}-${ci.foodItemId}`,
         orderId,
         foodItemId: ci.foodItemId,
         name: ci.name,
+        basePrice: ci.basePrice,
         unitPrice: ci.price,
         quantity: ci.quantity,
         totalPrice: ci.price * ci.quantity,
+        addons: ci.selectedAddons || null,
+        customizations: ci.selectedCustomizations || null,
       });
     }
 

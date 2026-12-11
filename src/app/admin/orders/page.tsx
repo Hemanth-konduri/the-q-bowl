@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { AdminSidebar } from "../components/AdminSidebar";
 import { AdminNavbar } from "../components/AdminNavbar";
 import { formatOrderId } from "@/lib/utils/orderIdFormatter";
+import { formatAddonsSummary, formatCustomizationsSummary } from "@/lib/addons";
 import {
   Package,
   Utensils,
@@ -33,9 +34,12 @@ interface OrderItem {
   id: string;
   foodItemId: string;
   name: string;
+  basePrice?: number | null;
   unitPrice: number;
   quantity: number;
   totalPrice: number;
+  addons?: string | null;
+  customizations?: string | null;
 }
 
 interface PaymentInfo {
@@ -625,6 +629,16 @@ export default function AdminOrdersPage() {
                                   <p className="font-bold text-black truncate max-w-xs">
                                     {order.items[0].name} {order.items[0].quantity > 1 ? `(x${order.items[0].quantity})` : ""}
                                   </p>
+                                  {formatCustomizationsSummary(order.items[0].customizations) && (
+                                    <p className="text-[10px] text-slate-600 font-semibold truncate max-w-xs">
+                                      {formatCustomizationsSummary(order.items[0].customizations)}
+                                    </p>
+                                  )}
+                                  {formatAddonsSummary(order.items[0].addons) && (
+                                    <p className="text-[10px] text-amber-800 font-bold truncate max-w-xs">
+                                      + {formatAddonsSummary(order.items[0].addons)}
+                                    </p>
+                                  )}
                                   {order.items.length > 1 && (
                                     <p className="text-[11px] text-[#E5A00D] font-bold">
                                       +{order.items.length - 1} more items
@@ -915,14 +929,30 @@ export default function AdminOrdersPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 font-medium">
-                      {selectedOrder.items.map((item) => (
-                        <tr key={item.id}>
-                          <td className="p-2.5 font-bold text-black">{item.name}</td>
-                          <td className="p-2.5 text-center font-bold">{item.quantity}</td>
-                          <td className="p-2.5 text-right">₹{item.unitPrice}</td>
-                          <td className="p-2.5 text-right font-black text-black">₹{item.totalPrice}</td>
-                        </tr>
-                      ))}
+                      {selectedOrder.items.map((item) => {
+                        const customSummary = formatCustomizationsSummary(item.customizations);
+                        const addonSummary = formatAddonsSummary(item.addons);
+                        return (
+                          <tr key={item.id}>
+                            <td className="p-2.5">
+                              <span className="font-bold text-black block">{item.name}</span>
+                              {customSummary && (
+                                <span className="text-[11px] font-semibold text-slate-600 block mt-0.5">
+                                  {customSummary}
+                                </span>
+                              )}
+                              {addonSummary && (
+                                <span className="text-[11px] font-bold text-amber-700 block mt-0.5">
+                                  + Add-ons: {addonSummary}
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-2.5 text-center font-bold">{item.quantity}</td>
+                            <td className="p-2.5 text-right">₹{item.unitPrice}</td>
+                            <td className="p-2.5 text-right font-black text-black">₹{item.totalPrice}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

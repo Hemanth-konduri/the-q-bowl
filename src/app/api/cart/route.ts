@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { carts, cartItems, foodItems, offers, users } from "@/db/schema";
+import { carts, cartItems, foodItems, offers } from "@/db/schema";
+import { parseSelectedAddons, parseSelectedCustomizations } from "@/lib/addons";
+import { validateFoodAddons } from "@/lib/services/CartAddonHelper";
 import { eq, and, or } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { jwtVerify } from "jose";
@@ -59,13 +61,16 @@ export async function GET(req: Request) {
     const cartData = await db.select().from(carts).where(eq(carts.id, cartId)).limit(1);
     const currentCart = cartData[0];
 
-    const items = await db
+    const rawItems = await db
       .select({
         id: cartItems.id,
         foodItemId: cartItems.foodItemId,
         quantity: cartItems.quantity,
+        selectedAddons: cartItems.selectedAddons,
+        selectedCustomizations: cartItems.selectedCustomizations,
+        addonsSignature: cartItems.addonsSignature,
         name: foodItems.name,
-        price: foodItems.price,
+        basePrice: foodItems.price,
         imageUrl: foodItems.imageUrl,
         isVeg: foodItems.isVeg,
         calories: foodItems.calories,
@@ -75,6 +80,23 @@ export async function GET(req: Request) {
       .from(cartItems)
       .innerJoin(foodItems, eq(cartItems.foodItemId, foodItems.id))
       .where(eq(cartItems.cartId, cartId));
+
+    const items = rawItems.map((item) => {
+      const parsedAddons = parseSelectedAddons(item.selectedAddons);
+      const parsedCustomizations = parseSelectedCustomizations(item.selectedCustomizations);
+      const addonsTotal =
+        parsedAddons.reduce(
+          (sum, a) => sum + (Number(a.price) || 0) * (Number(a.quantity) || 1),
+          0
+        ) +
+        parsedCustomizations.reduce((sum, c) => sum + (Number(c.price) || 0), 0);
+      return {
+        ...item,
+        addons: parsedAddons,
+        customizations: parsedCustomizations,
+        price: Number(item.basePrice) + addonsTotal,
+      };
+    });
 
     let offer = null;
     let discount = 0;
@@ -118,20 +140,39 @@ export async function POST(req: Request) {
   try {
     const userId = await getUserIdFromToken();
     const body = await req.json();
-    const { foodItemId, quantity = 1, sessionKey = "guest-session" } = body;
+    const {
+      foodItemId: rawFoodItemId,
+      quantity = 1,
+      addons: rawAddons,
+      addonIds,
+      customizations: rawCustomizations,
+      variantId: rawVariantId,
+      sessionKey = "guest-session",
+    } = body;
+
+    const foodItemId = String(rawFoodItemId || "").split("__")[0].trim();
 
     if (!foodItemId) {
       return NextResponse.json({ error: "Food item ID is required" }, { status: 400 });
     }
 
-    if (quantity > 0) {
-      const foodItemRow = await db.select().from(foodItems).where(eq(foodItems.id, foodItemId)).limit(1);
-      if (foodItemRow.length === 0 || !foodItemRow[0].isAvailable) {
-        return NextResponse.json(
-          { error: "This item is currently unavailable and cannot be ordered." },
-          { status: 400 }
-        );
-      }
+    const {
+      foodItem,
+      addonsSignature,
+      selectedAddonsJson,
+      selectedCustomizationsJson,
+    } = await validateFoodAddons(
+      foodItemId,
+      rawAddons || addonIds || [],
+      rawCustomizations || [],
+      rawVariantId || null
+    );
+
+    if (quantity > 0 && !foodItem.isAvailable) {
+      return NextResponse.json(
+        { error: "This item is currently unavailable and cannot be ordered." },
+        { status: 400 }
+      );
     }
 
     const cartId = await getOrCreateCartId(userId, sessionKey);
@@ -139,7 +180,13 @@ export async function POST(req: Request) {
     const existing = await db
       .select()
       .from(cartItems)
-      .where(and(eq(cartItems.cartId, cartId), eq(cartItems.foodItemId, foodItemId)))
+      .where(
+        and(
+          eq(cartItems.cartId, cartId),
+          eq(cartItems.foodItemId, foodItemId),
+          eq(cartItems.addonsSignature, addonsSignature)
+        )
+      )
       .limit(1);
 
     if (quantity <= 0) {
@@ -149,21 +196,35 @@ export async function POST(req: Request) {
     } else if (existing.length > 0) {
       await db
         .update(cartItems)
-        .set({ quantity, updatedAt: new Date() })
+        .set({
+          quantity,
+          selectedAddons: selectedAddonsJson,
+          selectedCustomizations: selectedCustomizationsJson,
+          updatedAt: new Date(),
+        })
         .where(eq(cartItems.id, existing[0].id));
     } else {
+      const sigSuffix = addonsSignature
+        ? `-${Buffer.from(addonsSignature).toString("base64url").slice(0, 12)}`
+        : "";
       await db.insert(cartItems).values({
-        id: `ci-${cartId}-${foodItemId}`,
+        id: `ci-${cartId}-${foodItemId}${sigSuffix}`,
         cartId,
         foodItemId,
         quantity,
+        selectedAddons: selectedAddonsJson,
+        selectedCustomizations: selectedCustomizationsJson,
+        addonsSignature,
       });
     }
 
     return NextResponse.json({ success: true, cartId });
-  } catch (error) {
+  } catch (error: unknown) {
     console.error("Cart POST Error:", error);
-    return NextResponse.json({ error: "Failed to update cart" }, { status: 500 });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Failed to update cart" },
+      { status: 500 }
+    );
   }
 }
 

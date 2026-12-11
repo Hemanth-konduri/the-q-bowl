@@ -11,6 +11,7 @@ import {
 } from "@/db/schema";
 import { eq, and, inArray } from "drizzle-orm";
 import { DeliveryZoneService } from "@/lib/services/DeliveryZoneService";
+import { parseSelectedAddons, parseSelectedCustomizations } from "@/lib/addons";
 
 export class OrderService {
   /**
@@ -69,18 +70,35 @@ export class OrderService {
 
     const cartObj = userCartRows[0];
 
-    const cItems = await db
+    const rawItems = await db
       .select({
         id: cartItems.id,
         foodItemId: cartItems.foodItemId,
         quantity: cartItems.quantity,
+        selectedAddons: cartItems.selectedAddons,
+        selectedCustomizations: cartItems.selectedCustomizations,
         name: foodItems.name,
-        price: foodItems.price,
+        basePrice: foodItems.price,
         isAvailable: foodItems.isAvailable,
       })
       .from(cartItems)
       .innerJoin(foodItems, eq(cartItems.foodItemId, foodItems.id))
       .where(eq(cartItems.cartId, cartObj.id));
+
+    const cItems = rawItems.map((item) => {
+      const parsedAddons = parseSelectedAddons(item.selectedAddons);
+      const parsedCustomizations = parseSelectedCustomizations(item.selectedCustomizations);
+      const addonsTotal =
+        parsedAddons.reduce(
+          (sum, a) => sum + (Number(a.price) || 0) * (Number(a.quantity) || 1),
+          0
+        ) +
+        parsedCustomizations.reduce((sum, c) => sum + (Number(c.price) || 0), 0);
+      return {
+        ...item,
+        price: Number(item.basePrice) + addonsTotal,
+      };
+    });
 
     if (cItems.length === 0) {
       throw new Error("Your cart is empty.");
@@ -199,15 +217,19 @@ export class OrderService {
       notes: params.notes || null,
     });
 
-    for (const ci of checkout.cItems) {
+    for (let idx = 0; idx < checkout.cItems.length; idx++) {
+      const ci = checkout.cItems[idx];
       await db.insert(orderItems).values({
-        id: `oi-${orderId}-${ci.foodItemId}`,
+        id: `oi-${orderId}-${idx}-${ci.foodItemId}`,
         orderId,
         foodItemId: ci.foodItemId,
         name: ci.name,
+        basePrice: ci.basePrice,
         unitPrice: ci.price,
         quantity: ci.quantity,
         totalPrice: ci.price * ci.quantity,
+        addons: ci.selectedAddons || null,
+        customizations: ci.selectedCustomizations || null,
       });
     }
 

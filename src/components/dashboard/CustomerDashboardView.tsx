@@ -63,6 +63,17 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
+import {
+  AddonItem,
+  CustomizationGroup,
+  FoodVariant,
+  SelectedAddon,
+  SelectedCustomization,
+  buildAddonsSignature,
+  buildCartKey,
+  formatAddonsSummary,
+  formatCustomizationsSummary,
+} from "@/lib/addons";
 import { AddressModal, AddressItem } from "./AddressModal";
 import { FoodDetailModal, FoodDetailItem } from "./FoodDetailModal";
 import { formatOrderId } from "@/lib/utils/orderIdFormatter";
@@ -160,6 +171,10 @@ interface FoodItem {
   description: string;
   price: number;
   image: string;
+  allowAddons?: boolean;
+  addons?: AddonItem[];
+  customizations?: CustomizationGroup[];
+  variants?: FoodVariant[];
 }
 
 export function CustomerDashboardView() {
@@ -938,33 +953,61 @@ export function CustomerDashboardView() {
     return () => window.removeEventListener("qbowl-order-placed", handleOrderPlaced);
   }, []);
 
-  // Live polling: Refresh active orders automatically every 3 seconds for instant real-time updates
-  useEffect(() => {
-    const hasActiveOrders = userOrders.some(
-      (o) => o.status !== "DELIVERED" && o.status !== "CANCELLED"
-    );
+  // Live polling: Refresh active orders automatically every 5 seconds without overlapping requests
+  const hasActiveOrders = userOrders.some(
+    (o) => o.status !== "DELIVERED" && o.status !== "CANCELLED"
+  );
+  const qrModalOrderId = qrModalOrder?.id || null;
+  const isPollingOrdersRef = useRef(false);
 
-    // Poll if on order-tracking tabs, or if there is an active order in flight, or if QR modal is open
-    if (activeTab === "active-order" || activeTab === "history" || hasActiveOrders || qrModalOrder) {
-      const interval = setInterval(() => {
-        fetch("/api/user/orders")
-          .then((res) => (res.ok ? res.json() : null))
-          .then((data) => {
-            if (data?.orders) {
-              setUserOrders(data.orders);
-              if (qrModalOrder) {
-                const freshMatch = data.orders.find((o: any) => o.id === qrModalOrder.id);
-                if (freshMatch) {
-                  setQrModalOrder(freshMatch);
-                }
-              }
+  useEffect(() => {
+    const shouldPoll =
+      activeTab === "active-order" ||
+      activeTab === "history" ||
+      hasActiveOrders ||
+      Boolean(qrModalOrderId);
+
+    if (!shouldPoll) return;
+
+    const controller = new AbortController();
+
+    const pollOrders = async () => {
+      if (isPollingOrdersRef.current) return;
+      if (typeof document !== "undefined" && document.hidden) return;
+      isPollingOrdersRef.current = true;
+      try {
+        const res = await fetch("/api/user/orders", {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data?.orders) {
+          setUserOrders(data.orders);
+          if (qrModalOrderId) {
+            const freshMatch = data.orders.find((o: any) => o.id === qrModalOrderId);
+            if (freshMatch) {
+              setQrModalOrder(freshMatch);
             }
-          })
-          .catch((err) => console.error("Live order poll error:", err));
-      }, 3000);
-      return () => clearInterval(interval);
-    }
-  }, [activeTab, userOrders, qrModalOrder]);
+          }
+        }
+      } catch (err: any) {
+        // Ignore aborts and transient network drops during dev server restarts/navigation
+        if (err?.name !== "AbortError") {
+          console.warn("Live order poll skipped:", err?.message || err);
+        }
+      } finally {
+        isPollingOrdersRef.current = false;
+      }
+    };
+
+    const interval = setInterval(pollOrders, 5000);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+      isPollingOrdersRef.current = false;
+    };
+  }, [activeTab, hasActiveOrders, qrModalOrderId]);
 
   // Listen to hash change & custom category switch event (e.g. Favourites from sidebar, Search meal selection)
   useEffect(() => {
@@ -1175,6 +1218,10 @@ export function CustomerDashboardView() {
                 description: item.description || "Crafted fresh per order in authentic sealed terracotta handis & wood ovens.",
                 price: Number(item.price),
                 image: fallbackImg,
+                allowAddons: Boolean(item.allowAddons),
+                addons: Array.isArray(item.addons) ? item.addons : [],
+                customizations: Array.isArray(item.customizations) ? item.customizations : [],
+                variants: Array.isArray(item.variants) ? item.variants : [],
               };
             });
 
@@ -1243,6 +1290,86 @@ export function CustomerDashboardView() {
     setTimeout(() => setCopiedCode(null), 2000);
   }
 
+  function getDishCartQuantity(foodId: string): number {
+    return Object.entries(quantities).reduce((sum, [key, q]) => {
+      if (key === foodId || key.startsWith(`${foodId}__`)) {
+        return sum + (Number(q) || 0);
+      }
+      return sum;
+    }, 0);
+  }
+
+  async function addDishWithAddons(
+    foodItem: FoodDetailItem,
+    selectedAddons: SelectedAddon[],
+    qtyToAdd: number,
+    selectedCustomizations: SelectedCustomization[] = []
+  ) {
+    if (qtyToAdd > 0 && (kitchenStatus.isOrderingPaused || kitchenStatus.kitchenStatus !== "OPEN")) {
+      setShowKitchenModal(true);
+      return;
+    }
+
+    const addonsSignature = buildAddonsSignature(selectedAddons, selectedCustomizations);
+    const cartKey = buildCartKey(foodItem.id, addonsSignature);
+    const current = quantities[cartKey] || 0;
+    const next = Math.max(0, current + qtyToAdd);
+    const updated = { ...quantities, [cartKey]: next };
+    if (next === 0) delete updated[cartKey];
+
+    const totalCount = Object.values(updated).reduce((a, b) => a + b, 0);
+    setQuantities(updated);
+
+    const addonsUnitTotal =
+      selectedAddons.reduce(
+        (sum, a) => sum + (Number(a.price) || 0) * (Number(a.quantity) || 1),
+        0
+      ) +
+      selectedCustomizations.reduce((sum, c) => sum + (Number(c.price) || 0), 0);
+
+    try {
+      localStorage.setItem("qbowl_cart_items", JSON.stringify(updated));
+      localStorage.setItem("qbowl_cart_count", String(totalCount));
+
+      const existingDetailsStr = localStorage.getItem("qbowl_cart_details");
+      const detailsMap: Record<string, any> = existingDetailsStr ? JSON.parse(existingDetailsStr) : {};
+
+      if (next === 0) {
+        delete detailsMap[cartKey];
+      } else {
+        detailsMap[cartKey] = {
+          id: cartKey,
+          foodItemId: foodItem.id,
+          name: foodItem.name,
+          basePrice: foodItem.price,
+          price: Number(foodItem.price) + addonsUnitTotal,
+          addons: selectedAddons,
+          customizations: selectedCustomizations,
+          addonsSignature,
+          image: foodItem.image,
+          specs: foodItem.specs,
+          quantity: next,
+          isVeg: foodItem.tagType === "PURE VEG",
+        };
+      }
+      localStorage.setItem("qbowl_cart_details", JSON.stringify(detailsMap));
+      window.dispatchEvent(new Event("qbowl-cart-updated"));
+
+      fetch("/api/cart", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          foodItemId: foodItem.id,
+          quantity: next,
+          addons: selectedAddons,
+          customizations: selectedCustomizations,
+        }),
+      }).catch((err) => console.error("API Cart sync error:", err));
+    } catch (e) {
+      console.error("Failed to update cart storage:", e);
+    }
+  }
+
   async function updateQuantity(foodItem: FoodItem, delta: number) {
     // If customer is adding a new dish and kitchen ordering is paused or closed
     if (delta > 0 && (kitchenStatus.isOrderingPaused || kitchenStatus.kitchenStatus !== "OPEN")) {
@@ -1251,11 +1378,29 @@ export function CustomerDashboardView() {
     }
 
     const itemId = foodItem.id;
-    const current = quantities[itemId] || 0;
+    const existingKeys = Object.keys(quantities).filter(
+      (k) => (k === itemId || k.startsWith(`${itemId}__`)) && (quantities[k] || 0) > 0
+    );
+
+    // If item has portion variants or add-on/customization options and isn't in cart yet, open customization modal
+    if (
+      delta > 0 &&
+      existingKeys.length === 0 &&
+      ((foodItem.variants && foodItem.variants.length > 0) ||
+        (foodItem.allowAddons &&
+          ((foodItem.addons && foodItem.addons.length > 0) ||
+            (foodItem.customizations && foodItem.customizations.length > 0))))
+    ) {
+      setSelectedFoodModal(foodItem);
+      return;
+    }
+
+    const targetKey = existingKeys.length > 0 ? existingKeys[existingKeys.length - 1] : itemId;
+    const current = quantities[targetKey] || 0;
     const next = Math.max(0, current + delta);
-    const updated = { ...quantities, [itemId]: next };
+    const updated = { ...quantities, [targetKey]: next };
     if (next === 0) {
-      delete updated[itemId];
+      delete updated[targetKey];
     }
 
     const totalCount = Object.values(updated).reduce((a, b) => a + b, 0);
@@ -1268,17 +1413,28 @@ export function CustomerDashboardView() {
       // Also maintain detailed cart item map for Navbar popup
       const existingDetailsStr = localStorage.getItem("qbowl_cart_details");
       const detailsMap: Record<string, any> = existingDetailsStr ? JSON.parse(existingDetailsStr) : {};
+      const existingDetail = detailsMap[targetKey];
 
       if (next === 0) {
-        delete detailsMap[itemId];
+        delete detailsMap[targetKey];
+      } else if (existingDetail) {
+        detailsMap[targetKey] = {
+          ...existingDetail,
+          quantity: next,
+        };
       } else {
-        detailsMap[itemId] = {
-          id: foodItem.id,
+        detailsMap[targetKey] = {
+          id: targetKey,
+          foodItemId: foodItem.id,
           name: foodItem.name,
+          basePrice: foodItem.price,
           price: foodItem.price,
+          addons: [],
+          addonsSignature: "",
           image: foodItem.image,
           specs: foodItem.specs,
           quantity: next,
+          isVeg: foodItem.tagType === "PURE VEG",
         };
       }
       localStorage.setItem("qbowl_cart_details", JSON.stringify(detailsMap));
@@ -1290,7 +1446,12 @@ export function CustomerDashboardView() {
       fetch("/api/cart", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ foodItemId: itemId, quantity: next }),
+        body: JSON.stringify({
+          foodItemId: itemId,
+          quantity: next,
+          addons: existingDetail?.addons || [],
+          customizations: existingDetail?.customizations || [],
+        }),
       }).catch((err) => console.error("API Cart sync error:", err));
     } catch (e) {
       console.error("Failed to update cart storage:", e);
@@ -1782,24 +1943,40 @@ export function CustomerDashboardView() {
                         </div>
 
                         <div className="space-y-1.5">
-                          {ord.items?.map((item: any) => (
-                            <div
-                              key={item.id}
-                              className="flex items-center justify-between py-0.5 text-xs sm:text-sm"
-                            >
-                              <div className="flex items-center gap-2 min-w-0 pr-2">
-                                <span className="h-5 px-1.5 rounded bg-zinc-100 border border-zinc-300 font-mono font-bold text-zinc-700 text-xs flex items-center justify-center shrink-0">
-                                  {item.quantity}x
-                                </span>
-                                <span className="font-bold text-black truncate">
-                                  {item.name}
+                          {ord.items?.map((item: any) => {
+                            const customSummary = formatCustomizationsSummary(item.customizations);
+                            const addonSummary = formatAddonsSummary(item.addons);
+                            return (
+                              <div
+                                key={item.id}
+                                className="flex items-start justify-between py-0.5 text-xs sm:text-sm gap-2"
+                              >
+                                <div className="flex items-start gap-2 min-w-0 pr-2">
+                                  <span className="h-5 px-1.5 rounded bg-zinc-100 border border-zinc-300 font-mono font-bold text-zinc-700 text-xs flex items-center justify-center shrink-0">
+                                    {item.quantity}x
+                                  </span>
+                                  <div className="min-w-0">
+                                    <span className="font-bold text-black block truncate">
+                                      {item.name}
+                                    </span>
+                                    {customSummary && (
+                                      <span className="text-[11px] font-semibold text-zinc-600 block">
+                                        {customSummary}
+                                      </span>
+                                    )}
+                                    {addonSummary && (
+                                      <span className="text-[11px] font-semibold text-amber-800 block">
+                                        + Add-ons: {addonSummary}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <span className="font-mono font-black text-black shrink-0 text-sm">
+                                  ₹{item.totalPrice || item.price * item.quantity}
                                 </span>
                               </div>
-                              <span className="font-mono font-black text-black shrink-0 text-sm">
-                                ₹{item.totalPrice || item.price * item.quantity}
-                              </span>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
 
@@ -2083,14 +2260,20 @@ export function CustomerDashboardView() {
 
                   {/* Dishes in this past order */}
                   <div className="flex flex-wrap gap-2 pt-1">
-                    {ord.items?.map((item: any) => (
-                      <span
-                        key={item.id}
-                        className="px-2.5 py-1 rounded-lg bg-zinc-100 border border-zinc-200 text-xs font-bold text-zinc-700"
-                      >
-                        {item.quantity}x {item.name}
-                      </span>
-                    ))}
+                    {ord.items?.map((item: any) => {
+                      const customSummary = formatCustomizationsSummary(item.customizations);
+                      const addonSummary = formatAddonsSummary(item.addons);
+                      const extraText = [customSummary, addonSummary ? `+ ${addonSummary}` : ""].filter(Boolean).join(" | ");
+                      return (
+                        <span
+                          key={item.id}
+                          className="px-2.5 py-1 rounded-lg bg-zinc-100 border border-zinc-200 text-xs font-bold text-zinc-700"
+                        >
+                          {item.quantity}x {item.name}
+                          {extraText ? ` (${extraText})` : ""}
+                        </span>
+                      );
+                    })}
                   </div>
 
                   <p className="text-xs text-zinc-500 font-medium">
@@ -3923,7 +4106,13 @@ export function CustomerDashboardView() {
             ) : filteredItems.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
                 {filteredItems.map((item) => {
-                  const qty = quantities[item.id] || 0;
+                  const qty = getDishCartQuantity(item.id);
+                  const hasVariants = Boolean(item.variants && item.variants.length > 1);
+                  const hasAddons = Boolean(
+                    item.allowAddons &&
+                      ((item.addons && item.addons.length > 0) ||
+                        (item.customizations && item.customizations.length > 0))
+                  );
 
                   return (
                     <div
@@ -4052,15 +4241,48 @@ export function CustomerDashboardView() {
                           <p className="text-xs text-zinc-600 font-medium leading-relaxed line-clamp-2">
                             {item.description}
                           </p>
+
+                          {hasVariants && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isKitchenClosedOrUnavailable) setShowKitchenModal(true);
+                                else setSelectedFoodModal(item);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 hover:bg-[#E5A00D] text-black border border-black/20 text-[10px] font-black uppercase tracking-wider transition-colors"
+                            >
+                              <span>Half / Full Plate</span>
+                            </button>
+                          )}
+
+                          {hasAddons && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isKitchenClosedOrUnavailable) setShowKitchenModal(true);
+                                else setSelectedFoodModal(item);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 hover:bg-[#E5A00D] text-black border border-black/20 text-[10px] font-black uppercase tracking-wider transition-colors"
+                            >
+                              <Sparkles size={10} />
+                              <span>
+                                Build Your Own{item.addons?.length ? ` • +${item.addons.length} Add-ons` : ""}
+                              </span>
+                            </button>
+                          )}
                         </div>
                       </div>
 
                       {/* Card Bottom: Price + Action Button / Counter */}
                       <div className="p-3.5 sm:p-4 pt-0 border-t border-zinc-100 flex items-center justify-between gap-3 mt-2">
                         <div>
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Price</span>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">
+                            {hasVariants ? "Half / Full" : "Price"}
+                          </span>
                           <span className="font-outfit text-lg sm:text-xl font-black text-black">
-                            ₹{item.price}
+                            {hasVariants && item.variants
+                              ? item.variants.map((v) => `₹${v.price}`).join(" / ")
+                              : `₹${item.price}`}
                           </span>
                         </div>
 
@@ -4098,7 +4320,7 @@ export function CustomerDashboardView() {
                             onClick={() => updateQuantity(item, 1)}
                             className="px-4 py-2 rounded-xl bg-black text-[#FFF8EE] hover:bg-[#E5A00D] hover:text-black font-outfit font-black text-xs uppercase tracking-wider border-2 border-black shadow-[2px_2px_0_#000] hover:shadow-none transition-all flex items-center gap-1.5"
                           >
-                            <span>Add to Bowl</span>
+                            <span>{hasVariants ? "Choose Plate" : hasAddons ? "Customize" : "Add to Bowl"}</span>
                             <Plus size={13} />
                           </button>
                         )}
@@ -4343,9 +4565,12 @@ export function CustomerDashboardView() {
             history.replaceState(null, "", window.location.pathname);
           }
         }}
-        currentQuantity={selectedFoodModal ? quantities[selectedFoodModal.id] || 0 : 0}
+        currentQuantity={selectedFoodModal ? getDishCartQuantity(selectedFoodModal.id) : 0}
         onUpdateQuantity={(food, delta) => {
           updateQuantity(food as any, delta);
+        }}
+        onAddWithAddons={(food, selectedAddons, qty, selectedCustomizations) => {
+          addDishWithAddons(food, selectedAddons, qty, selectedCustomizations || []);
         }}
         isFavorite={selectedFoodModal ? favorites.includes(selectedFoodModal.id) : false}
         onToggleFavorite={(foodId) => toggleFavorite(foodId)}
@@ -4431,14 +4656,30 @@ export function CustomerDashboardView() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-black/10 font-medium">
-                    {invoiceModalOrder.items?.map((item: any) => (
-                      <tr key={item.id}>
-                        <td className="p-3 font-bold text-black">{item.name}</td>
-                        <td className="p-3 text-center font-mono font-bold text-zinc-700">{item.quantity}</td>
-                        <td className="p-3 text-right font-mono text-zinc-600">₹{item.price}</td>
-                        <td className="p-3 text-right font-mono font-bold text-black">₹{item.totalPrice || item.price * item.quantity}</td>
-                      </tr>
-                    ))}
+                    {invoiceModalOrder.items?.map((item: any) => {
+                      const customSummary = formatCustomizationsSummary(item.customizations);
+                      const addonSummary = formatAddonsSummary(item.addons);
+                      return (
+                        <tr key={item.id}>
+                          <td className="p-3 font-bold text-black">
+                            <div>{item.name}</div>
+                            {customSummary && (
+                              <div className="text-[10px] font-semibold text-zinc-600 mt-0.5">
+                                {customSummary}
+                              </div>
+                            )}
+                            {addonSummary && (
+                              <div className="text-[10px] font-semibold text-amber-800 mt-0.5">
+                                + Add-ons: {addonSummary}
+                              </div>
+                            )}
+                          </td>
+                          <td className="p-3 text-center font-mono font-bold text-zinc-700">{item.quantity}</td>
+                          <td className="p-3 text-right font-mono text-zinc-600">₹{item.unitPrice || item.price}</td>
+                          <td className="p-3 text-right font-mono font-bold text-black">₹{item.totalPrice || item.price * item.quantity}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

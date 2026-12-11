@@ -15,6 +15,7 @@ import {
 } from "@/db/schema";
 import { eq, and, desc, inArray } from "drizzle-orm";
 import { getSession } from "@/lib/session";
+import { formatAddonsSummary, formatCustomizationsSummary } from "@/lib/addons";
 
 export async function GET() {
   try {
@@ -184,7 +185,15 @@ export async function GET() {
       id: ord.id,
       date: ord.updatedAt ? ord.updatedAt.toISOString() : (ord.createdAt ? ord.createdAt.toISOString() : new Date().toISOString()),
       mealType: "Express Order",
-      itemsSummary: ord.items?.map((i: any) => i.name).join(", ") || "Gourmet Meal Order",
+      itemsSummary:
+        ord.items
+          ?.map((i: any) => {
+            const customText = formatCustomizationsSummary(i.customizations);
+            const addonText = formatAddonsSummary(i.addons);
+            const extras = [customText, addonText ? `+ ${addonText}` : ""].filter(Boolean).join(" | ");
+            return extras ? `${i.name} (${extras})` : i.name;
+          })
+          .join(", ") || "Gourmet Meal Order",
       status: "DELIVERED",
       quantity: ord.items?.reduce((acc: number, i: any) => acc + i.quantity, 0) || 1,
       type: "ORDER" as const,

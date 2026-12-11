@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { foodItems, categories } from "@/db/schema";
-import { eq, ne, and } from "drizzle-orm";
+import { foodItems, categories, addons, foodItemAddons, customizationGroups } from "@/db/schema";
+import { CustomizationOption, isAddonEnabledCategory, parseFoodVariants } from "@/lib/addons";
+import { eq, ne, and, asc } from "drizzle-orm";
 
 export async function GET(
   req: Request,
@@ -15,6 +16,7 @@ export async function GET(
         id: foodItems.id,
         categoryId: foodItems.categoryId,
         categoryName: categories.name,
+        categoryAllowAddons: categories.allowAddons,
         name: foodItems.name,
         description: foodItems.description,
         imageUrl: foodItems.imageUrl,
@@ -26,6 +28,7 @@ export async function GET(
         isVeg: foodItems.isVeg,
         mealType: foodItems.mealType,
         isAvailable: foodItems.isAvailable,
+        variants: foodItems.variants,
       })
       .from(foodItems)
       .leftJoin(categories, eq(foodItems.categoryId, categories.id))
@@ -36,7 +39,75 @@ export async function GET(
       return NextResponse.json({ error: "Meal not found" }, { status: 404 });
     }
 
-    const meal = mealRows[0];
+    const rawMeal = mealRows[0];
+    const allowAddons = isAddonEnabledCategory({
+      name: rawMeal.categoryName,
+      allowAddons: rawMeal.categoryAllowAddons,
+    });
+
+    const mealAddons = allowAddons
+      ? await db
+          .select({
+            id: addons.id,
+            categoryId: addons.categoryId,
+            name: addons.name,
+            description: addons.description,
+            price: addons.price,
+            protein: addons.protein,
+            calories: addons.calories,
+            isVeg: addons.isVeg,
+            isAvailable: addons.isAvailable,
+          })
+          .from(foodItemAddons)
+          .innerJoin(addons, eq(foodItemAddons.addonId, addons.id))
+          .where(and(eq(foodItemAddons.foodItemId, id), eq(addons.isAvailable, true)))
+      : [];
+
+    const rawCustomGroups = allowAddons
+      ? await db
+          .select()
+          .from(customizationGroups)
+          .where(
+            and(
+              eq(customizationGroups.categoryId, rawMeal.categoryId),
+              eq(customizationGroups.isAvailable, true)
+            )
+          )
+          .orderBy(asc(customizationGroups.stepOrder), asc(customizationGroups.createdAt))
+      : [];
+
+    const mealCustomizations = rawCustomGroups
+      .map((g) => {
+        let parsedOpts: CustomizationOption[] = [];
+        try {
+          const p = JSON.parse(g.options);
+          if (Array.isArray(p)) parsedOpts = p;
+        } catch {
+          parsedOpts = [];
+        }
+        const visibleOpts = rawMeal.isVeg
+          ? parsedOpts.filter((o) => o.isVeg !== false)
+          : parsedOpts;
+        return {
+          id: g.id,
+          categoryId: g.categoryId,
+          name: g.name,
+          stepOrder: g.stepOrder,
+          selectionType: g.selectionType as "SINGLE" | "MULTIPLE",
+          isRequired: g.isRequired,
+          options: visibleOpts,
+          isAvailable: g.isAvailable,
+        };
+      })
+      .filter((g) => g.options.length > 0);
+
+    const meal = {
+      ...rawMeal,
+      variants: parseFoodVariants(rawMeal.variants),
+      allowAddons,
+      addons: mealAddons,
+      customizations: mealCustomizations,
+    };
 
     // Synthetic nutrition and ingredients based on food type
     const ingredients = [

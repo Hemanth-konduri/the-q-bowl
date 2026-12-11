@@ -29,13 +29,24 @@ import {
   Utensils,
 } from "lucide-react";
 import { AddressModal, AddressItem } from "@/components/dashboard/AddressModal";
+import {
+  SelectedAddon,
+  SelectedCustomization,
+  formatAddonsSummary,
+  formatCustomizationsSummary,
+} from "@/lib/addons";
 import { openRazorpayModal } from "@/lib/razorpay-client";
 import { formatOrderId } from "@/lib/utils/orderIdFormatter";
 
 interface CartItem {
   id: string;
+  foodItemId?: string;
   name: string;
+  basePrice?: number;
   price: number;
+  addons?: SelectedAddon[];
+  customizations?: SelectedCustomization[];
+  addonsSignature?: string;
   image?: string;
   specs?: string;
   quantity: number;
@@ -229,7 +240,8 @@ export default function CheckoutPage() {
                   let updated = false;
                   list = list.map((cartItem) => {
                     if (cartItem.image) return cartItem;
-                    const match = data.meals.find((m: any) => m.id === cartItem.id);
+                    const foodId = cartItem.foodItemId || String(cartItem.id).split("__")[0];
+                    const match = data.meals.find((m: any) => m.id === foodId);
                     let img = match?.imageUrl;
                     if (!img) {
                       if (cartItem.name?.toLowerCase().includes("biryani")) img = "/biryani_handi_slider.jpg";
@@ -334,7 +346,12 @@ export default function CheckoutPage() {
       fetch("/api/cart", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ foodItemId: item.id, quantity: nextQty }),
+        body: JSON.stringify({
+          foodItemId: item.foodItemId || String(item.id).split("__")[0],
+          quantity: nextQty,
+          addons: item.addons || [],
+          customizations: item.customizations || [],
+        }),
       }).catch(console.error);
     } catch (err) {
       console.error(err);
@@ -424,9 +441,17 @@ export default function CheckoutPage() {
 
     try {
       const cartItemsPayload = cartItems.map((item) => ({
-        id: item.id,
+        id: item.foodItemId || String(item.id).split("__")[0],
         quantity: item.quantity,
         price: item.price,
+        addons: (item.addons || []).map((a) => ({
+          id: a.id,
+          quantity: a.quantity || 1,
+        })),
+        customizations: (item.customizations || []).map((c) => ({
+          groupId: c.groupId,
+          optionId: c.optionId,
+        })),
       }));
 
       // Cash On Delivery (COD) Flow
@@ -843,6 +868,16 @@ export default function CheckoutPage() {
 
                     <div className="flex-1 min-w-0">
                       <p className="font-bold text-black truncate">{item.name}</p>
+                      {item.customizations && item.customizations.length > 0 && (
+                        <p className="text-[10px] font-semibold text-zinc-600 leading-tight mt-0.5">
+                          {formatCustomizationsSummary(item.customizations)}
+                        </p>
+                      )}
+                      {item.addons && item.addons.length > 0 && (
+                        <p className="text-[10px] font-bold text-amber-800 leading-tight mt-0.5">
+                          + Add-ons: {formatAddonsSummary(item.addons)}
+                        </p>
+                      )}
                       <p className="text-[10px] text-zinc-500 font-semibold">
                         ₹{item.price} each {item.specs ? `• ${item.specs}` : ""}
                       </p>

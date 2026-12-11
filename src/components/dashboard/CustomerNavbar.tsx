@@ -29,6 +29,12 @@ import {
   Tag,
 } from "lucide-react";
 import { AddressModal, AddressItem } from "./AddressModal";
+import {
+  SelectedAddon,
+  SelectedCustomization,
+  formatAddonsSummary,
+  formatCustomizationsSummary,
+} from "@/lib/addons";
 import { formatOrderId } from "@/lib/utils/orderIdFormatter";
 import { openRazorpayModal } from "@/lib/razorpay-client";
 
@@ -240,7 +246,19 @@ export function CustomerNavbar() {
   const [cartOpen, setCartOpen] = useState(false);
   const [cartCount, setCartCount] = useState(0);
   const [cartItemsList, setCartItemsList] = useState<
-    Array<{ id: string; name: string; price: number; image?: string; specs?: string; quantity: number }>
+    Array<{
+      id: string;
+      foodItemId?: string;
+      name: string;
+      basePrice?: number;
+      price: number;
+      addons?: SelectedAddon[];
+      customizations?: SelectedCustomization[];
+      addonsSignature?: string;
+      image?: string;
+      specs?: string;
+      quantity: number;
+    }>
   >([]);
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
   const [orderSuccessMsg, setOrderSuccessMsg] = useState<string | null>(null);
@@ -306,7 +324,12 @@ export function CustomerNavbar() {
       fetch("/api/cart", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ foodItemId: item.id, quantity: nextQty }),
+        body: JSON.stringify({
+          foodItemId: item.foodItemId || String(item.id).split("__")[0],
+          quantity: nextQty,
+          addons: item.addons || [],
+          customizations: item.customizations || [],
+        }),
       }).catch((e) => console.error("Cart API update error:", e));
     } catch (e) {
       console.error("Navbar qty change error:", e);
@@ -392,9 +415,17 @@ export function CustomerNavbar() {
       }
 
       const cartItemsPayload = cartItemsList.map((item) => ({
-        id: item.id,
+        id: item.foodItemId || String(item.id).split("__")[0],
         quantity: item.quantity,
         price: item.price,
+        addons: (item.addons || []).map((a) => ({
+          id: a.id,
+          quantity: a.quantity || 1,
+        })),
+        customizations: (item.customizations || []).map((c) => ({
+          groupId: c.groupId,
+          optionId: c.optionId,
+        })),
       }));
 
       // ==========================================
@@ -946,6 +977,16 @@ export function CustomerNavbar() {
                       >
                         <div className="flex-1 min-w-0">
                           <p className="font-bold text-black truncate">{item.name}</p>
+                          {item.customizations && item.customizations.length > 0 && (
+                            <p className="text-[10px] font-semibold text-zinc-600 leading-tight mt-0.5">
+                              {formatCustomizationsSummary(item.customizations)}
+                            </p>
+                          )}
+                          {item.addons && item.addons.length > 0 && (
+                            <p className="text-[10px] font-bold text-amber-800 leading-tight mt-0.5">
+                              + {formatAddonsSummary(item.addons)}
+                            </p>
+                          )}
                           <p className="text-[10px] text-zinc-500 font-semibold">
                             ₹{item.price} each {item.specs ? `• ${item.specs}` : ""}
                           </p>

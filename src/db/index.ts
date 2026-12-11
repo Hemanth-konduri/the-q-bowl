@@ -6,19 +6,29 @@ import * as schema from "./schema";
 const connectionString = process.env.DATABASE_URL!;
 
 // Maintain a global singleton client across HMR reloads in Next.js to prevent socket leaks and ECONNRESET
+const POOL_VERSION = 2;
+
 const globalForDb = globalThis as unknown as {
   pgClient?: postgres.Sql;
+  pgClientVersion?: number;
   db?: ReturnType<typeof drizzle<typeof schema>>;
 };
+
+if (globalForDb.pgClient && globalForDb.pgClientVersion !== POOL_VERSION) {
+  globalForDb.pgClient.end({ timeout: 1 }).catch(() => {});
+  globalForDb.pgClient = undefined;
+  globalForDb.db = undefined;
+}
 
 export const pgClient =
   globalForDb.pgClient ||
   postgres(connectionString, {
     prepare: false, // Required for PgBouncer / Transaction pooler
-    max: process.env.NODE_ENV === "production" ? 15 : 5, // Keep connection pool lean for serverless / dev
-    idle_timeout: 20, // Close idle connections after 20s
-    connect_timeout: 10, // 10s connection timeout
-    max_lifetime: 60 * 10, // 10 mins
+    max: 15, // Enough concurrency for parallel admin/dashboard fetches + polling
+    idle_timeout: 15, // Close idle connections promptly to avoid stale pooler sockets
+    connect_timeout: 8, // 8s connection timeout
+    max_lifetime: 60 * 5, // 5 mins max lifetime
+    keep_alive: 30, // Detect half-open / dropped TCP sockets quickly
     ssl: { rejectUnauthorized: false },
     backoff: (retryCount) => Math.min(retryCount * 200, 2000), // Exponential retry backoff
   });
@@ -27,6 +37,7 @@ export const db = globalForDb.db || drizzle(pgClient, { schema });
 
 if (process.env.NODE_ENV !== "production") {
   globalForDb.pgClient = pgClient;
+  globalForDb.pgClientVersion = POOL_VERSION;
   globalForDb.db = db;
 }
 

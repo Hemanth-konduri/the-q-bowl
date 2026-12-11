@@ -173,6 +173,7 @@ export const deliveryAreas = pgTable("delivery_areas", {
 export const categories = pgTable("categories", {
   id: text("id").primaryKey(),
   name: text("name").unique().notNull(),
+  allowAddons: boolean("allow_addons").default(false).notNull(),
   isActive: boolean("is_active").default(true).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -193,6 +194,53 @@ export const foodItems = pgTable("food_items", {
   rating: real("rating").default(4.9).notNull(),
   isVeg: boolean("is_veg").default(true).notNull(),
   mealType: mealTypeEnum("meal_type").default("LUNCH").notNull(),
+  isAvailable: boolean("is_available").default(true).notNull(),
+  variants: text("variants"), // JSON array of { id, name, price } e.g. Half Plate / Full Plate
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+// -------------------------------------------------------
+// FOOD ADD-ONS (Category-specific, e.g. Protine Bowl)
+// -------------------------------------------------------
+
+export const addons = pgTable("addons", {
+  id: text("id").primaryKey(),
+  categoryId: text("category_id").references(() => categories.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  description: text("description"),
+  price: real("price").default(0).notNull(),
+  protein: text("protein"),
+  calories: integer("calories"),
+  isVeg: boolean("is_veg").default(true).notNull(),
+  isAvailable: boolean("is_available").default(true).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const foodItemAddons = pgTable(
+  "food_item_addons",
+  {
+    id: text("id").primaryKey(),
+    foodItemId: text("food_item_id")
+      .notNull()
+      .references(() => foodItems.id, { onDelete: "cascade" }),
+    addonId: text("addon_id")
+      .notNull()
+      .references(() => addons.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [unique().on(t.foodItemId, t.addonId)]
+);
+
+export const customizationGroups = pgTable("customization_groups", {
+  id: text("id").primaryKey(),
+  categoryId: text("category_id").references(() => categories.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  stepOrder: integer("step_order").default(1).notNull(),
+  selectionType: text("selection_type").default("SINGLE").notNull(), // 'SINGLE' | 'MULTIPLE'
+  isRequired: boolean("is_required").default(false).notNull(),
+  options: text("options").notNull(), // JSON array of CustomizationOption
   isAvailable: boolean("is_available").default(true).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -491,10 +539,13 @@ export const cartItems = pgTable(
       .notNull()
       .references(() => foodItems.id, { onDelete: "cascade" }),
     quantity: integer("quantity").notNull().default(1),
+    selectedAddons: text("selected_addons"),
+    selectedCustomizations: text("selected_customizations"),
+    addonsSignature: text("addons_signature").default("").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
-  (t) => [unique().on(t.cartId, t.foodItemId)]
+  (t) => [unique().on(t.cartId, t.foodItemId, t.addonsSignature)]
 );
 
 // -------------------------------------------------------
@@ -593,9 +644,12 @@ export const orderItems = pgTable("order_items", {
     .references(() => orders.id, { onDelete: "cascade" }),
   foodItemId: text("food_item_id").notNull(),
   name: text("name").notNull(),
+  basePrice: real("base_price"),
   unitPrice: real("unit_price").notNull(),
   quantity: integer("quantity").notNull(),
   totalPrice: real("total_price").notNull(),
+  addons: text("addons"),
+  customizations: text("customizations"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

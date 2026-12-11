@@ -1,5 +1,5 @@
 import { getSession } from "./session";
-import { db } from "@/db";
+import { db, withDbRetry } from "@/db";
 import { users } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
@@ -51,20 +51,22 @@ export async function requireApprovedAuth(redirectTo = "/identity-verification")
   const session = await getSession();
   if (!session) redirect("/register");
 
-  const user = await db
-    .select({
-      id: users.id,
-      role: users.role,
-      name: users.name,
-      email: users.email,
-      isActive: users.isActive,
-      emailVerified: users.emailVerified,
-      googleId: users.googleId,
-      verificationStatus: users.verificationStatus,
-    })
-    .from(users)
-    .where(eq(users.id, session.userId))
-    .limit(1);
+  const user = await withDbRetry(async () => {
+    return await db
+      .select({
+        id: users.id,
+        role: users.role,
+        name: users.name,
+        email: users.email,
+        isActive: users.isActive,
+        emailVerified: users.emailVerified,
+        googleId: users.googleId,
+        verificationStatus: users.verificationStatus,
+      })
+      .from(users)
+      .where(eq(users.id, session.userId))
+      .limit(1);
+  }, 2);
 
   if (!user.length) redirect(redirectTo);
   if (user[0].role === "ADMIN") return user[0];
