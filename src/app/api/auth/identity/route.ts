@@ -39,25 +39,21 @@ export async function POST(req: NextRequest) {
     if (!isVerified) return NextResponse.json({ error: "Verify your email first." }, { status: 403 });
 
     const formData = await req.formData();
-    const aadhaar = formData.get("aadhaar") as File | null;
     const idProof = formData.get("idProof") as File | null;
-    if (!aadhaar || !idProof) return NextResponse.json({ error: "Both identity documents are required." }, { status: 400 });
+    if (!idProof) return NextResponse.json({ error: "College / Institutional ID document is required." }, { status: 400 });
 
-    const [aadhaarPath, idProofPath] = await Promise.all([
-      storeDocument(aadhaar, session.userId, "aadhaar"),
-      storeDocument(idProof, session.userId, "id-proof"),
-    ]);
-    if (!aadhaarPath || !idProofPath) return NextResponse.json({ error: "Use a JPG, PNG, WEBP, or PDF file up to 8MB." }, { status: 400 });
+    const idProofPath = await storeDocument(idProof, session.userId, "id-proof");
+    if (!idProofPath) return NextResponse.json({ error: "Use a JPG, PNG, WEBP, or PDF file up to 8MB." }, { status: 400 });
 
     await db.insert(verificationRequests).values({
       id: crypto.randomUUID(),
       userId: session.userId,
-      aadhaarDocument: aadhaarPath,
+      aadhaarDocument: null,
       idProofDocument: idProofPath,
       status: "PENDING",
     });
     await db.update(users).set({
-      aadhaarDocument: aadhaarPath,
+      aadhaarDocument: null,
       idProofDocument: idProofPath,
       verificationStatus: "PENDING",
       verificationSubmittedAt: new Date(),
@@ -126,7 +122,7 @@ export async function GET() {
       console.warn("Identity GET request query warning:", e);
     }
 
-    const hasUploadedDocs = Boolean(user.aadhaarDocument && user.idProofDocument);
+    const hasUploadedDocs = Boolean(user.idProofDocument);
 
     return NextResponse.json({
       ...user,

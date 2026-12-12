@@ -3634,6 +3634,59 @@ export function CustomerDashboardView() {
             </div>
           </div>
 
+          {/* Legal & Policies Card */}
+          <div className="rounded-3xl border-3 border-black bg-white p-6 sm:p-8 shadow-[5px_5px_0_#000] space-y-4">
+            <div className="border-b-2 border-black/10 pb-4">
+              <h4 className="font-outfit font-black text-base uppercase text-black">
+                Legal &amp; Policies
+              </h4>
+              <p className="text-xs text-zinc-600 font-medium">
+                Review our privacy practices, service terms, and order cancellation or refund policies.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Link
+                href="/privacy-policy?from=dashboard"
+                className="p-4 rounded-2xl border-2 border-black bg-[#FFF8EE] hover:bg-[#E5A00D] transition-all flex items-center justify-between gap-2 shadow-[2px_2px_0_#000] group"
+              >
+                <div className="flex items-center gap-2.5">
+                  <ShieldCheck size={16} className="text-black shrink-0" />
+                  <span className="font-outfit font-black text-xs uppercase text-black">
+                    Privacy Policy
+                  </span>
+                </div>
+                <ChevronRight size={14} className="text-black group-hover:translate-x-0.5 transition-transform" />
+              </Link>
+
+              <Link
+                href="/terms-and-conditions?from=dashboard"
+                className="p-4 rounded-2xl border-2 border-black bg-[#FFF8EE] hover:bg-[#E5A00D] transition-all flex items-center justify-between gap-2 shadow-[2px_2px_0_#000] group"
+              >
+                <div className="flex items-center gap-2.5">
+                  <FileText size={16} className="text-black shrink-0" />
+                  <span className="font-outfit font-black text-xs uppercase text-black">
+                    Terms &amp; Conditions
+                  </span>
+                </div>
+                <ChevronRight size={14} className="text-black group-hover:translate-x-0.5 transition-transform" />
+              </Link>
+
+              <Link
+                href="/refund-cancellation-policy?from=dashboard"
+                className="p-4 rounded-2xl border-2 border-black bg-[#FFF8EE] hover:bg-[#E5A00D] transition-all flex items-center justify-between gap-2 shadow-[2px_2px_0_#000] group"
+              >
+                <div className="flex items-center gap-2.5">
+                  <RefreshCw size={16} className="text-black shrink-0" />
+                  <span className="font-outfit font-black text-xs uppercase text-black">
+                    Refund &amp; Cancellation
+                  </span>
+                </div>
+                <ChevronRight size={14} className="text-black group-hover:translate-x-0.5 transition-transform" />
+              </Link>
+            </div>
+          </div>
+
           {/* Account & Session Management Card (with prominent Logout for mobile & desktop) */}
           <div className="rounded-3xl border-3 border-black bg-white p-6 sm:p-8 shadow-[5px_5px_0_#000] space-y-4">
             <div className="flex items-center justify-between border-b-2 border-black/10 pb-4">

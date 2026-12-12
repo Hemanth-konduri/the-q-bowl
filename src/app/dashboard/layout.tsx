@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { CustomerNavbar } from "@/components/dashboard/CustomerNavbar";
 import { CustomerSidebar } from "@/components/dashboard/CustomerSidebar";
 
@@ -40,12 +41,28 @@ export default function DashboardLayout({
 
         {/* Main Dashboard Content with plenty of comfortable breathing room space */}
         <div
-          className={`flex-1 min-w-0 pb-24 md:pb-12 transition-all duration-300 ${sidebarOpen
+          className={`flex-1 min-w-0 pb-24 md:pb-8 flex flex-col transition-all duration-300 ${sidebarOpen
               ? "pl-0 md:pl-20 lg:pl-28"
               : "pl-0 md:pl-14 lg:pl-20"
             }`}
         >
-          {children}
+          <div className="flex-1">{children}</div>
+
+          {/* Customer Dashboard Legal & Policies Footer */}
+          <footer className="mt-10 pt-5 pb-2 border-t-2 border-black/15 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs font-semibold text-zinc-700">
+            <p>© {new Date().getFullYear()} The Q Bowl Kitchen • FSSAI #13624011000123</p>
+            <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-5 font-bold text-black">
+              <Link href="/privacy-policy?from=dashboard" className="hover:text-[#B47B00] hover:underline">
+                Privacy Policy
+              </Link>
+              <Link href="/terms-and-conditions?from=dashboard" className="hover:text-[#B47B00] hover:underline">
+                Terms &amp; Conditions
+              </Link>
+              <Link href="/refund-cancellation-policy?from=dashboard" className="hover:text-[#B47B00] hover:underline">
+                Refund &amp; Cancellation Policy
+              </Link>
+            </div>
+          </footer>
         </div>
       </div>
     </div>

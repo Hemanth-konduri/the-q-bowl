@@ -24,9 +24,7 @@ function RegisterContent() {
   const [otp, setOtp] = useState("");
 
   // Step 2 Upload State
-  const [aadhaarFile, setAadhaarFile] = useState<File | null>(null);
   const [idProofFile, setIdProofFile] = useState<File | null>(null);
-  const [aadhaarPreview, setAadhaarPreview] = useState<string | null>(null);
   const [idProofPreview, setIdProofPreview] = useState<string | null>(null);
 
   // Status & Error
@@ -95,20 +93,12 @@ function RegisterContent() {
     }
   }
 
-  function handleFileChange(
-    e: ChangeEvent<HTMLInputElement>,
-    type: "aadhaar" | "idProof"
-  ) {
+  function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0] || null;
     if (file) {
       const objectUrl = URL.createObjectURL(file);
-      if (type === "aadhaar") {
-        setAadhaarFile(file);
-        setAadhaarPreview(objectUrl);
-      } else {
-        setIdProofFile(file);
-        setIdProofPreview(objectUrl);
-      }
+      setIdProofFile(file);
+      setIdProofPreview(objectUrl);
     }
   }
 
@@ -116,8 +106,8 @@ function RegisterContent() {
     event.preventDefault();
     setError("");
 
-    if (!aadhaarFile || !idProofFile) {
-      setError("Please upload both your Aadhaar Card and Institutional ID.");
+    if (!idProofFile) {
+      setError("Please upload your College / Institutional ID.");
       return;
     }
 
@@ -125,7 +115,6 @@ function RegisterContent() {
 
     try {
       const formData = new FormData();
-      formData.append("aadhaar", aadhaarFile);
       formData.append("idProof", idProofFile);
 
       const identityRes = await fetch("/api/auth/identity", {
@@ -309,47 +298,10 @@ function RegisterContent() {
           <AuthShell
             eyebrow="Step 2 of 2"
             title="Identity Verification"
-            description="Upload valid identification documents for admin verification."
+            description="Upload your valid College ID / Institutional ID for admin verification."
             step={2}
           >
             <form onSubmit={handleIdentitySubmit} className="space-y-4">
-              {/* Aadhaar Upload Box */}
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-black">
-                  Aadhaar Card <span className="text-red-600">*</span>
-                </label>
-                <label className="group relative mt-1.5 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-black bg-[#FFF8EE]/90 p-4 transition-all hover:bg-[#FFF8EE] hover:border-[#E5A00D] hover:shadow-[3px_3px_0px_#000]">
-                  <input
-                    required
-                    type="file"
-                    accept="image/*,.pdf"
-                    onChange={(e) => handleFileChange(e, "aadhaar")}
-                    className="hidden"
-                  />
-                  {aadhaarPreview ? (
-                    <div className="flex items-center gap-3">
-                      <div className="relative h-12 w-12 overflow-hidden rounded-xl border border-black">
-                        <Image src={aadhaarPreview} alt="Aadhaar preview" fill className="object-cover" />
-                      </div>
-                      <div className="text-left">
-                        <p className="text-xs font-extrabold text-black truncate max-w-[200px]">
-                          {aadhaarFile?.name}
-                        </p>
-                        <p className="text-[10px] font-bold text-green-700">✓ Aadhaar Card Attached</p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="text-center">
-                      <div className="mx-auto mb-1 flex h-9 w-9 items-center justify-center rounded-full bg-[#E5A00D]/20 text-black">
-                        📄
-                      </div>
-                      <p className="text-xs font-extrabold text-black">Click to upload Aadhaar Card</p>
-                      <p className="text-[10px] font-bold text-black/50">JPG, PNG, WEBP, or PDF (Max 8MB)</p>
-                    </div>
-                  )}
-                </label>
-              </div>
-
               {/* College / Institutional ID Upload Box */}
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-black">
@@ -360,7 +312,7 @@ function RegisterContent() {
                     required
                     type="file"
                     accept="image/*,.pdf"
-                    onChange={(e) => handleFileChange(e, "idProof")}
+                    onChange={handleFileChange}
                     className="hidden"
                   />
                   {idProofPreview ? (
@@ -394,7 +346,7 @@ function RegisterContent() {
               )}
 
               <button disabled={loading} type="submit" className={primaryButtonClassName}>
-                {loading ? "Submitting Documents..." : "Submit Verification ✓"}
+                {loading ? "Submitting ID..." : "Submit Verification ✓"}
               </button>
             </form>
           </AuthShell>

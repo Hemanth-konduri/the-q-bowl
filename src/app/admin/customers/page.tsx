@@ -57,7 +57,7 @@ interface VerificationRequest {
   customerName: string;
   email: string;
   phone: string;
-  aadhaarDocument: string;
+  aadhaarDocument: string | null;
   idProofDocument: string;
   aadhaarUrl: string | null;
   idProofUrl: string | null;
@@ -554,7 +554,7 @@ export default function AdminCustomersPage() {
                     Identity Verification Queue
                   </h2>
                   <p className="text-xs text-slate-500 font-medium">
-                    Review uploaded Aadhaar cards and College / Institution ID proof documents.
+                    Review uploaded College / Institutional ID verification documents.
                   </p>
                 </div>
 
@@ -593,14 +593,36 @@ export default function AdminCustomersPage() {
                         {/* Document Previews */}
                         <div className="space-y-2">
                           <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider block">
-                            Submitted Documents:
+                            Submitted Document:
                           </label>
 
-                          <div className="grid grid-cols-2 gap-2">
-                            {/* Aadhaar Doc */}
+                          <div
+                            className={
+                              req.aadhaarUrl || req.aadhaarDocument
+                                ? "grid grid-cols-2 gap-2"
+                                : "grid grid-cols-1 gap-2"
+                            }
+                          >
+                            {/* College / Institutional ID Proof Doc */}
                             <div className="p-2 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-center">
-                              <span className="text-[10px] font-bold text-slate-600 block">Aadhaar Card</span>
-                              {req.aadhaarUrl || req.aadhaarDocument ? (
+                              <span className="text-[10px] font-bold text-slate-600 block">College / Institutional ID</span>
+                              {req.idProofUrl || req.idProofDocument ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setZoomDocUrl({ title: `College ID - ${req.customerName}`, url: getDocumentViewUrl(req.idProofUrl || req.idProofDocument || "") })}
+                                  className="w-full py-1.5 bg-black text-[#E5A00D] rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 hover:bg-neutral-800"
+                                >
+                                  <ZoomIn size={12} /> View Document
+                                </button>
+                              ) : (
+                                <span className="text-[10px] text-slate-400">No document</span>
+                              )}
+                            </div>
+
+                            {/* Legacy Aadhaar Doc (shown only if present on older submissions) */}
+                            {(req.aadhaarUrl || req.aadhaarDocument) && (
+                              <div className="p-2 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-center">
+                                <span className="text-[10px] font-bold text-slate-600 block">Aadhaar (Legacy)</span>
                                 <button
                                   type="button"
                                   onClick={() => setZoomDocUrl({ title: `Aadhaar Document - ${req.customerName}`, url: getDocumentViewUrl(req.aadhaarUrl || req.aadhaarDocument || "") })}
@@ -608,26 +630,8 @@ export default function AdminCustomersPage() {
                                 >
                                   <ZoomIn size={12} /> View Document
                                 </button>
-                              ) : (
-                                <span className="text-[10px] text-slate-400">No document</span>
-                              )}
-                            </div>
-
-                            {/* ID Proof Doc */}
-                            <div className="p-2 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-center">
-                              <span className="text-[10px] font-bold text-slate-600 block">College / ID Card</span>
-                              {req.idProofUrl || req.idProofDocument ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setZoomDocUrl({ title: `Institution ID - ${req.customerName}`, url: getDocumentViewUrl(req.idProofUrl || req.idProofDocument || "") })}
-                                  className="w-full py-1.5 bg-black text-[#E5A00D] rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 hover:bg-neutral-800"
-                                >
-                                  <ZoomIn size={12} /> View Document
-                                </button>
-                              ) : (
-                                <span className="text-[10px] text-slate-400">No document</span>
-                              )}
-                            </div>
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -842,13 +846,13 @@ export default function AdminCustomersPage() {
                     Uploaded Verification Documents
                   </span>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className={inspectProfile.aadhaarUrl ? "grid grid-cols-2 gap-3" : "grid grid-cols-1 gap-3"}>
                     <div className="p-3 bg-white border border-slate-200 rounded-lg text-center space-y-1.5">
-                      <span className="font-extrabold text-slate-700 block">Aadhaar Card</span>
-                      {inspectProfile.aadhaarUrl ? (
+                      <span className="font-extrabold text-slate-700 block">College / Institutional ID</span>
+                      {inspectProfile.idProofUrl ? (
                         <button
                           type="button"
-                          onClick={() => setZoomDocUrl({ title: `Aadhaar Document - ${inspectProfile.name}`, url: inspectProfile.aadhaarUrl! })}
+                          onClick={() => setZoomDocUrl({ title: `College ID - ${inspectProfile.name}`, url: inspectProfile.idProofUrl! })}
                           className="w-full py-1.5 bg-black text-[#E5A00D] font-black text-xs rounded-lg flex items-center justify-center gap-1"
                         >
                           <ZoomIn size={12} /> View Document
@@ -858,20 +862,18 @@ export default function AdminCustomersPage() {
                       )}
                     </div>
 
-                    <div className="p-3 bg-white border border-slate-200 rounded-lg text-center space-y-1.5">
-                      <span className="font-extrabold text-slate-700 block">Institution ID Proof</span>
-                      {inspectProfile.idProofUrl ? (
+                    {inspectProfile.aadhaarUrl && (
+                      <div className="p-3 bg-white border border-slate-200 rounded-lg text-center space-y-1.5">
+                        <span className="font-extrabold text-slate-700 block">Aadhaar Card (Legacy)</span>
                         <button
                           type="button"
-                          onClick={() => setZoomDocUrl({ title: `Institution ID - ${inspectProfile.name}`, url: inspectProfile.idProofUrl! })}
+                          onClick={() => setZoomDocUrl({ title: `Aadhaar Document - ${inspectProfile.name}`, url: inspectProfile.aadhaarUrl! })}
                           className="w-full py-1.5 bg-black text-[#E5A00D] font-black text-xs rounded-lg flex items-center justify-center gap-1"
                         >
                           <ZoomIn size={12} /> View Document
                         </button>
-                      ) : (
-                        <span className="text-slate-400 italic">No file uploaded</span>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1015,7 +1017,7 @@ export default function AdminCustomersPage() {
                 rows={3}
                 value={rejectionReasonInput}
                 onChange={(e) => setRejectionReasonInput(e.target.value)}
-                placeholder="e.g. Uploaded Aadhaar image is blurry or expired ID card."
+                placeholder="e.g. Uploaded College / Institutional ID image is blurry or expired."
                 className="w-full p-3 border border-slate-300 rounded-xl text-xs font-bold text-black"
               />
             </div>

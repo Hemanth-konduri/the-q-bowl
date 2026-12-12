@@ -709,7 +709,7 @@ export const verificationRequests = pgTable("verification_requests", {
   userId: text("user_id")
     .notNull()
     .references(() => users.id, { onDelete: "cascade" }),
-  aadhaarDocument: text("aadhaar_document").notNull(),
+  aadhaarDocument: text("aadhaar_document"),
   idProofDocument: text("id_proof_document").notNull(),
   status: verificationStatusEnum("status").default("PENDING").notNull(),
   reviewNotes: text("review_notes"),

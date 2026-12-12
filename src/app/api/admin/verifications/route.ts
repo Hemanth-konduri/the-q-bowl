@@ -30,7 +30,7 @@ export async function GET() {
 
   const requests = rawRequests.map((req) => ({
     ...req,
-    aadhaarUrl: getStoragePublicUrl(req.aadhaarDocument),
+    aadhaarUrl: req.aadhaarDocument ? getStoragePublicUrl(req.aadhaarDocument) : null,
     idProofUrl: getStoragePublicUrl(req.idProofDocument),
   }));
 

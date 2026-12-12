@@ -81,7 +81,7 @@ const sampleVerificationRequests = [
     customerName: "Rajesh Kumar",
     email: "rajesh.k@example.com",
     phone: "+91 99887 76655",
-    aadhaarDocument: "aadhaar-rajesh.png",
+    aadhaarDocument: null,
     idProofDocument: "id-rajesh.png",
     aadhaarUrl: null,
     idProofUrl: null,

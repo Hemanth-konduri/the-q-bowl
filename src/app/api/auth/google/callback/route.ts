@@ -92,7 +92,7 @@ export async function GET(req: NextRequest) {
     if (user.verificationStatus === "APPROVED") {
       return NextResponse.redirect(new URL("/dashboard", req.url));
     }
-    if (!user.aadhaarDocument || !user.idProofDocument || user.verificationStatus === "REJECTED") {
+    if (!user.idProofDocument || user.verificationStatus === "REJECTED") {
       return NextResponse.redirect(new URL("/identity-verification", req.url));
     }
 

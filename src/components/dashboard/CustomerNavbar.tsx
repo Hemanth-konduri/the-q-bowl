@@ -27,6 +27,8 @@ import {
   ShieldCheck,
   ShieldAlert,
   Tag,
+  FileText,
+  RotateCcw,
 } from "lucide-react";
 import { AddressModal, AddressItem } from "./AddressModal";
 import {
@@ -1166,6 +1168,46 @@ export function CustomerNavbar() {
                       <span>My Complaints</span>
                     </div>
                     <ChevronRight size={14} className="text-zinc-400 group-hover:text-black transition-colors" />
+                  </Link>
+                </div>
+
+                {/* Legal Policies */}
+                <div className="border-t-2 border-black/10 pt-1.5 space-y-0.5">
+                  <p className="px-3 pb-0.5 text-[10px] font-black uppercase tracking-wider text-zinc-400">
+                    Legal &amp; Policies
+                  </p>
+                  <Link
+                    href="/privacy-policy?from=dashboard"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center justify-between px-3 py-1.5 text-[11px] font-bold text-zinc-700 hover:text-black hover:bg-[#FFF8EE] rounded-xl transition-colors"
+                  >
+                    <span className="flex items-center gap-2">
+                      <ShieldCheck size={13} className="text-[#E5A00D]" />
+                      Privacy Policy
+                    </span>
+                    <ChevronRight size={13} className="text-zinc-400" />
+                  </Link>
+                  <Link
+                    href="/terms-and-conditions?from=dashboard"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center justify-between px-3 py-1.5 text-[11px] font-bold text-zinc-700 hover:text-black hover:bg-[#FFF8EE] rounded-xl transition-colors"
+                  >
+                    <span className="flex items-center gap-2">
+                      <FileText size={13} className="text-[#E5A00D]" />
+                      Terms &amp; Conditions
+                    </span>
+                    <ChevronRight size={13} className="text-zinc-400" />
+                  </Link>
+                  <Link
+                    href="/refund-cancellation-policy?from=dashboard"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center justify-between px-3 py-1.5 text-[11px] font-bold text-zinc-700 hover:text-black hover:bg-[#FFF8EE] rounded-xl transition-colors"
+                  >
+                    <span className="flex items-center gap-2">
+                      <RotateCcw size={13} className="text-[#E5A00D]" />
+                      Refund &amp; Cancellation
+                    </span>
+                    <ChevronRight size={13} className="text-zinc-400" />
                   </Link>
                 </div>
 

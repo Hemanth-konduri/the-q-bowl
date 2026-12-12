@@ -110,15 +110,18 @@ export default function Footer() {
                 { label: "Check Delivery Zone", href: "#delivery" },
                 { label: "Our Kitchen Story", href: "#story" },
                 { label: "Customer Sign In", href: "/login" },
+                { label: "Privacy Policy", href: "/privacy-policy" },
+                { label: "Terms & Conditions", href: "/terms-and-conditions" },
+                { label: "Refund & Cancellation", href: "/refund-cancellation-policy" },
               ].map((link, idx) => (
                 <li key={idx}>
-                  <a
+                  <Link
                     href={link.href}
                     className="inline-flex items-center gap-2 text-[#f5e3cd]/90 hover:text-[#E5A00D] transition-colors font-medium group"
                   >
                     <ArrowUpRight className="w-4 h-4 text-[#E5A00D] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
                     <span>{link.label}</span>
-                  </a>
+                  </Link>
                 </li>
               ))}
             </ul>
@@ -264,9 +267,9 @@ export default function Footer() {
         <div className="mt-6 sm:mt-8 pt-4 sm:pt-6 border-t-2 border-black/20 flex flex-col sm:flex-row items-center justify-between text-xs font-sans text-black font-medium gap-3 sm:gap-4 text-center sm:text-left">
           <p>© 2026 The Q Bowl Kitchen. All rights reserved.</p>
           <div className="flex flex-wrap justify-center sm:justify-end gap-4 sm:gap-6">
-            <Link href="#story" className="hover:underline">About Kitchen</Link>
-            <Link href="#delivery" className="hover:underline">Delivery Zones</Link>
-            <Link href="#subscriptions" className="hover:underline">Subscription Terms</Link>
+            <Link href="/privacy-policy" className="hover:underline font-bold">Privacy Policy</Link>
+            <Link href="/terms-and-conditions" className="hover:underline font-bold">Terms &amp; Conditions</Link>
+            <Link href="/refund-cancellation-policy" className="hover:underline font-bold">Refund &amp; Cancellation Policy</Link>
           </div>
         </div>
 

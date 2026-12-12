@@ -7,9 +7,7 @@ import { AuthShell, primaryButtonClassName } from "../components/auth-shell";
 
 export default function IdentityVerificationPage() {
   const router = useRouter();
-  const [aadhaarFile, setAadhaarFile] = useState<File | null>(null);
   const [idProofFile, setIdProofFile] = useState<File | null>(null);
-  const [aadhaarPreview, setAadhaarPreview] = useState<string | null>(null);
   const [idProofPreview, setIdProofPreview] = useState<string | null>(null);
   const [rejectionNotes, setRejectionNotes] = useState<string | null>(null);
 
@@ -37,20 +35,12 @@ export default function IdentityVerificationPage() {
     fetchStatus();
   }, [router]);
 
-  function handleFileChange(
-    e: ChangeEvent<HTMLInputElement>,
-    type: "aadhaar" | "idProof"
-  ) {
+  function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0] || null;
     if (file) {
       const objectUrl = URL.createObjectURL(file);
-      if (type === "aadhaar") {
-        setAadhaarFile(file);
-        setAadhaarPreview(objectUrl);
-      } else {
-        setIdProofFile(file);
-        setIdProofPreview(objectUrl);
-      }
+      setIdProofFile(file);
+      setIdProofPreview(objectUrl);
     }
   }
 
@@ -58,15 +48,14 @@ export default function IdentityVerificationPage() {
     event.preventDefault();
     setError("");
 
-    if (!aadhaarFile || !idProofFile) {
-      setError("Please select both your Aadhaar Card and Institutional ID.");
+    if (!idProofFile) {
+      setError("Please select your College / Institutional ID.");
       return;
     }
 
     setLoading(true);
 
     const body = new FormData();
-    body.append("aadhaar", aadhaarFile);
     body.append("idProof", idProofFile);
 
     try {
@@ -86,7 +75,7 @@ export default function IdentityVerificationPage() {
       <AuthShell
         eyebrow="Step 2 of 2"
         title="Identity Verification"
-        description="Upload two valid identification documents for admin verification."
+        description="Upload your valid College ID / Institutional ID for admin verification."
         step={2}
       >
         <form onSubmit={submit} className="space-y-4">
@@ -94,46 +83,9 @@ export default function IdentityVerificationPage() {
             <div className="rounded-2xl border-2 border-red-900 bg-red-100 p-4 text-xs font-bold text-red-900 shadow-[3px_3px_0px_#000]">
               <p className="font-extrabold text-sm uppercase tracking-wider">⚠️ Previous Submission Rejected</p>
               <p className="mt-1 text-black/80">{rejectionNotes}</p>
-              <p className="mt-2 text-[11px] font-bold text-red-950">Please re-upload clear copies of your documents below.</p>
+              <p className="mt-2 text-[11px] font-bold text-red-950">Please re-upload a clear copy of your College / Institutional ID below.</p>
             </div>
           )}
-
-          {/* Aadhaar Upload Box */}
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-black">
-              Aadhaar Card <span className="text-red-600">*</span>
-            </label>
-            <label className="group relative mt-1.5 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-black bg-[#FFF8EE]/90 p-4 transition-all hover:bg-[#FFF8EE] hover:border-[#E5A00D] hover:shadow-[3px_3px_0px_#000]">
-              <input
-                required
-                type="file"
-                accept="image/*,.pdf"
-                onChange={(e) => handleFileChange(e, "aadhaar")}
-                className="hidden"
-              />
-              {aadhaarPreview ? (
-                <div className="flex items-center gap-3">
-                  <div className="relative h-12 w-12 overflow-hidden rounded-xl border border-black">
-                    <Image src={aadhaarPreview} alt="Aadhaar preview" fill className="object-cover" />
-                  </div>
-                  <div className="text-left">
-                    <p className="text-xs font-extrabold text-black truncate max-w-[200px]">
-                      {aadhaarFile?.name}
-                    </p>
-                    <p className="text-[10px] font-bold text-green-700">✓ Aadhaar Card Attached</p>
-                  </div>
-                </div>
-              ) : (
-                <div className="text-center">
-                  <div className="mx-auto mb-1 flex h-9 w-9 items-center justify-center rounded-full bg-[#E5A00D]/20 text-black">
-                    📄
-                  </div>
-                  <p className="text-xs font-extrabold text-black">Click to upload Aadhaar Card</p>
-                  <p className="text-[10px] font-bold text-black/50">JPG, PNG, WEBP, or PDF (Max 8MB)</p>
-                </div>
-              )}
-            </label>
-          </div>
 
           {/* College / Institutional ID Upload Box */}
           <div>
@@ -145,7 +97,7 @@ export default function IdentityVerificationPage() {
                 required
                 type="file"
                 accept="image/*,.pdf"
-                onChange={(e) => handleFileChange(e, "idProof")}
+                onChange={handleFileChange}
                 className="hidden"
               />
               {idProofPreview ? (
@@ -179,7 +131,7 @@ export default function IdentityVerificationPage() {
           )}
 
           <button disabled={loading} type="submit" className={primaryButtonClassName}>
-            {loading ? "Submitting Documents..." : "Send for Review ✓"}
+            {loading ? "Submitting ID..." : "Send for Review ✓"}
           </button>
         </form>
       </AuthShell>
