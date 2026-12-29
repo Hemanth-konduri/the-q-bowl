@@ -1,19 +1,15 @@
 import { createClient } from "@supabase/supabase-js";
 
-const SUPABASE_URL =
-  process.env.NEXT_PUBLIC_SUPABASE_URL ||
-  process.env.SUPABASE_URL ||
-  "https://juaokpcotezgstrmpldk.supabase.co";
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
+let client: ReturnType<typeof createClient> | undefined;
 
-const SUPABASE_KEY =
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  process.env.SUPABASE_ANON_KEY ||
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp1YW9rcGNvdGV6Z3N0cm1wbGRrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDAwMDAwMDAsImV4cCI6MjAxNTAwMDAwMH0.placeholder";
-
-export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
-  auth: { persistSession: false },
-});
+export function getStorage() {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
+  if (!SUPABASE_URL || !key) throw new Error("Configure Supabase storage");
+  client ??= createClient(SUPABASE_URL, key, { auth: { persistSession: false } });
+  return client.storage;
+}
 
 export const BUCKET_NAME = "qbowl-assets";
 
@@ -25,19 +21,19 @@ let isBucketVerified = false;
 export async function ensureBucketExists(): Promise<boolean> {
   if (isBucketVerified) return true;
   try {
-    const { data: buckets, error: listError } = await supabase.storage.listBuckets();
+    const { data: buckets, error: listError } = await getStorage().listBuckets();
     if (!listError && buckets && buckets.some((b) => b.name === BUCKET_NAME)) {
       isBucketVerified = true;
       return true;
     }
 
-    const { error: createError } = await supabase.storage.createBucket(BUCKET_NAME, {
+    const { error: createError } = await getStorage().createBucket(BUCKET_NAME, {
       public: true,
       fileSizeLimit: 10485760, // 10MB
     });
 
     if (!createError || createError.message?.includes("already exists")) {
-      await supabase.storage.updateBucket(BUCKET_NAME, { public: true });
+      await getStorage().updateBucket(BUCKET_NAME, { public: true });
       isBucketVerified = true;
       return true;
     }
@@ -59,6 +55,7 @@ export function getStoragePublicUrl(filePath: string): string {
     return filePath;
   }
   const cleanPath = filePath.replace(/^\/+/, "");
+  if (!SUPABASE_URL) return "";
   return `${SUPABASE_URL}/storage/v1/object/public/${BUCKET_NAME}/${cleanPath}`;
 }
 
@@ -88,7 +85,7 @@ export async function deleteStorageFile(urlOrPath: string): Promise<boolean> {
     }
     const cleanPath = filePath.replace(/^\/+/, "");
     if (cleanPath) {
-      const { error } = await supabase.storage.from(BUCKET_NAME).remove([cleanPath]);
+      const { error } = await getStorage().from(BUCKET_NAME).remove([cleanPath]);
       if (error) {
         console.warn("Supabase file removal warning:", error.message);
         return false;

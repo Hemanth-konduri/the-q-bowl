@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
 
-const secret = new TextEncoder().encode(process.env.JWT_SECRET!);
+import { sessionKey } from "@/lib/session-key";
 
 const ADMIN_LOGIN_ROUTE = "/login";
 const ADMIN_PREFIX = "/admin/";
@@ -21,7 +21,7 @@ async function getSessionPayload(req: NextRequest) {
 
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, secret);
+    const { payload } = await jwtVerify(token, sessionKey());
     return payload as { userId: string; role: string };
   } catch {
     return null;

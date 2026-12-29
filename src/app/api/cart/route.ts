@@ -8,9 +8,7 @@ import { cookies } from "next/headers";
 import { jwtVerify } from "jose";
 import { getSession } from "@/lib/session";
 
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET || "q1-bowl-artisan-super-secret-key-2026"
-);
+import { sessionKey as getSessionKey } from "@/lib/session-key";
 
 async function getUserIdFromToken(): Promise<string | null> {
   try {
@@ -20,7 +18,7 @@ async function getUserIdFromToken(): Promise<string | null> {
     const cookieStore = await cookies();
     const token = cookieStore.get("auth_token")?.value;
     if (!token) return null;
-    const verified = await jwtVerify(token, JWT_SECRET);
+    const verified = await jwtVerify(token, getSessionKey());
     return (verified.payload.id as string) || null;
   } catch {
     return null;

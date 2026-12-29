@@ -1,7 +1,7 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 
-const secret = new TextEncoder().encode(process.env.JWT_SECRET!);
+import { sessionKey } from "@/lib/session-key";
 
 export type SessionPayload = {
   userId: string;
@@ -12,7 +12,7 @@ export async function generateToken(payload: SessionPayload): Promise<string> {
   return await new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
     .setExpirationTime("30d")
-    .sign(secret);
+    .sign(sessionKey());
 }
 
 export async function createSession(payload: SessionPayload) {
@@ -51,7 +51,7 @@ export async function getSession(): Promise<SessionPayload | null> {
 
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, secret);
+    const { payload } = await jwtVerify(token, sessionKey());
     return payload as unknown as SessionPayload;
   } catch {
     return null;

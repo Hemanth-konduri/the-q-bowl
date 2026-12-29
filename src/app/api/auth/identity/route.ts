@@ -3,7 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users, verificationRequests } from "@/db/schema";
 import { getSession } from "@/lib/session";
-import { supabase, BUCKET_NAME, ensureBucketExists } from "@/lib/supabase-storage";
+import { getStorage, BUCKET_NAME, ensureBucketExists } from "@/lib/supabase-storage";
 
 const MAX_FILE_SIZE = 8 * 1024 * 1024;
 const ALLOWED_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp", "application/pdf"];
@@ -13,7 +13,7 @@ async function storeDocument(file: File, userId: string, label: string) {
   await ensureBucketExists();
   const extension = file.type === "application/pdf" ? "pdf" : file.type.includes("png") ? "png" : file.type.includes("webp") ? "webp" : "jpg";
   const filePath = `identity-documents/${userId}/${label}-${crypto.randomUUID()}.${extension}`;
-  const { error } = await supabase.storage.from(BUCKET_NAME).upload(filePath, Buffer.from(await file.arrayBuffer()), {
+  const { error } = await getStorage().from(BUCKET_NAME).upload(filePath, Buffer.from(await file.arrayBuffer()), {
     contentType: file.type,
     upsert: true,
   });

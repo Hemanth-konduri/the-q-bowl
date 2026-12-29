@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
-import { supabase, BUCKET_NAME, ensureBucketExists } from "@/lib/supabase-storage";
+import { getStorage, BUCKET_NAME, ensureBucketExists } from "@/lib/supabase-storage";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
   try {
     await ensureBucketExists();
 
-    const { data, error } = await supabase.storage.from(BUCKET_NAME).download(cleanPath);
+    const { data, error } = await getStorage().from(BUCKET_NAME).download(cleanPath);
 
     if (!error && data) {
       const buffer = Buffer.from(await data.arrayBuffer());
